@@ -1,0 +1,5 @@
+{
+  "name": "Trading-System",
+  "description": "BTC War Room multi-agent signal evaluator and 1-minute EMA scalper bot migrated to Node.js.",
+  "requestFramePermissions": []
+}

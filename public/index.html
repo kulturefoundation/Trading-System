@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BTCUSDT War Room &amp; 1-Min Scalper</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0f1419;
+        --panel: #171e26;
+        --border: #27313d;
+        --text: #e6edf3;
+        --muted: #8b98a5;
+        --green: #22c55e;
+        --red: #ef4444;
+        --amber: #f59e0b;
+        --blue: #3b82f6;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+        padding: 24px;
+      }
+      .container {
+        max-width: 1080px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 16px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 20px;
+        letter-spacing: 0.02em;
+      }
+      .subtitle {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 4px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+        gap: 20px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 18px;
+      }
+      .card-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 14px;
+        gap: 10px;
+      }
+      .card-title {
+        font-size: 15px;
+        font-weight: 700;
+        margin: 0;
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+      }
+      button {
+        background: var(--blue);
+        color: #fff;
+        border: none;
+        border-radius: 6px;
+        padding: 7px 12px;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: #25303c;
+        color: var(--text);
+        border: 1px solid var(--border);
+      }
+      button.danger {
+        background: var(--red);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .kv-list {
+        display: grid;
+        grid-template-columns: 145px 1fr;
+        gap: 8px 12px;
+        font-size: 13px;
+      }
+      .k { color: var(--muted); }
+      .v { word-break: break-word; }
+      .tag {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .tag-green { background: rgba(34, 197, 94, 0.16); color: var(--green); }
+      .tag-red { background: rgba(239, 68, 68, 0.16); color: var(--red); }
+      .tag-amber { background: rgba(245, 158, 11, 0.16); color: var(--amber); }
+      .tag-muted { background: rgba(139, 152, 165, 0.16); color: var(--muted); }
+      .error-box {
+        margin-top: 10px;
+        padding: 10px;
+        border-radius: 6px;
+        background: rgba(239, 68, 68, 0.12);
+        border: 1px solid rgba(239, 68, 68, 0.35);
+        color: #fca5a5;
+        font-size: 12px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th, td {
+        text-align: left;
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--border);
+      }
+      th {
+        color: var(--muted);
+        font-weight: 600;
+        font-size: 12px;
+      }
+      .empty {
+        color: var(--muted);
+        font-size: 13px;
+        padding: 12px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <div>
+          <h1>BTCUSDT TRADING SYSTEM</h1>
+          <div class="subtitle">War Room Multi-Agent Evaluator &amp; 1-Min EMA Crossover Scalper</div>
+        </div>
+        <div id="health-badges" style="font-size: 12px; color: var(--muted);">
+          Loading system status...
+        </div>
+      </header>
+
+      <div class="grid">
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">WAR ROOM (Price Action + Sentiment + Risk)</h2>
+            <div class="actions">
+              <button id="btn-war-room">Run Check</button>
+            </div>
+          </div>
+          <div id="war-room-body" class="empty">Click "Run Check" to evaluate live BTCUSDT market data.</div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">BTC 1-MIN SCALPER (9/21 EMA)</h2>
+            <div class="actions">
+              <button id="btn-scalper-once" class="secondary">Check Once</button>
+              <button id="btn-scalper-toggle">Start Watcher</button>
+            </div>
+          </div>
+          <div id="scalper-body" class="empty">Click "Check Once" or "Start Watcher" to monitor 1m candles.</div>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">SIGNAL LOG (outputs/signals.jsonl)</h2>
+          <button id="btn-refresh-signals" class="secondary">Refresh</button>
+        </div>
+        <div id="signals-body" class="empty">Loading signals...</div>
+      </section>
+    </div>
+
+    <script>
+      const warRoomBody = document.getElementById('war-room-body');
+      const scalperBody = document.getElementById('scalper-body');
+      const signalsBody = document.getElementById('signals-body');
+      const healthBadges = document.getElementById('health-badges');
+      const btnWarRoom = document.getElementById('btn-war-room');
+      const btnScalperOnce = document.getElementById('btn-scalper-once');
+      const btnScalperToggle = document.getElementById('btn-scalper-toggle');
+      const btnRefreshSignals = document.getElementById('btn-refresh-signals');
+
+      function fmtPrice(n) {
+        return typeof n === 'number' && Number.isFinite(n) ? '$' + n.toFixed(2) : '—';
+      }
+
+      function signalTag(val) {
+        if (val === 'BUY' || val === 'LONG' || val === 'APPROVED' || val === 'UP') {
+          return '<span class="tag tag-green">' + val + '</span>';
+        }
+        if (val === 'SELL' || val === 'SHORT' || val === 'VETO' || val === 'EXTREME_GREED' || val === 'EXTREME_FEAR' || val === 'DOWN') {
+          return '<span class="tag tag-red">' + val + '</span>';
+        }
+        return '<span class="tag tag-amber">' + val + '</span>';
+      }
+
+      function renderWarRoom(result, error) {
+        if (error) {
+          warRoomBody.innerHTML = '<div class="error-box">' + error + '</div>';
+          return;
+        }
+        if (!result) {
+          warRoomBody.innerHTML = '<div class="empty">Click "Run Check" to evaluate live BTCUSDT market data.</div>';
+          return;
+        }
+        const riskBadge = result.riskManager.veto ? signalTag('VETO') : signalTag('APPROVED');
+        warRoomBody.innerHTML = `
+          <div class="kv-list">
+            <div class="k">Price</div><div class="v">${fmtPrice(result.price)}</div>
+            <div class="k">Funding Rate</div><div class="v">${(result.fundingRate * 100).toFixed(4)}% <span style="color:var(--muted)">(${result.fundingSource})</span></div>
+            <div class="k">Price Action</div><div class="v">${signalTag(result.priceAction.signal)} ${result.priceAction.reason} (21 EMA: ${fmtPrice(result.priceAction.ema21)})</div>
+            <div class="k">Sentiment</div><div class="v">${signalTag(result.sentiment.signal)} ${result.sentiment.reason}</div>
+            <div class="k">Risk Manager</div><div class="v">${riskBadge} ${result.riskManager.reason}</div>
+            <div class="k">Trade Decision</div><div class="v">${result.tradeApproved ? signalTag('TRADE APPROVED') : signalTag('NO TRADE')}</div>
+            <div class="k">Stop Loss / TP</div><div class="v">${result.tradeApproved ? fmtPrice(result.stopLoss) + ' / ' + fmtPrice(result.takeProfit) : '—'}</div>
+            <div class="k">Telegram</div><div class="v">${result.telegramStatus}</div>
+            <div class="k">Checked At</div><div class="v">${result.checkedAt}</div>
+          </div>
+        `;
+      }
+
+      function renderScalper(data, error) {
+        const active = Boolean(data && data.watcherActive);
+        btnScalperToggle.textContent = active ? 'Stop Watcher' : 'Start Watcher';
+        btnScalperToggle.className = active ? 'danger' : '';
+
+        if (error) {
+          scalperBody.innerHTML = '<div class="error-box">' + error + '</div>';
+          return;
+        }
+        const s = data && data.snapshot;
+        if (!s) {
+          if (data && data.lastError) {
+            scalperBody.innerHTML = '<div class="error-box">' + data.lastError + '</div>';
+            return;
+          }
+          scalperBody.innerHTML = '<div class="empty">Click "Check Once" or "Start Watcher" to monitor 1m candles.</div>';
+          return;
+        }
+        scalperBody.innerHTML = `
+          <div class="kv-list">
+            <div class="k">Watcher</div><div class="v">${active ? signalTag('UP') + ' Polling every 5s' : '<span class="tag tag-muted">STOPPED</span>'}</div>
+            <div class="k">Watching Candle</div><div class="v">${s.candleTimeUtc}</div>
+            <div class="k">Close Price</div><div class="v">${fmtPrice(s.price)}</div>
+            <div class="k">9 EMA / 21 EMA</div><div class="v">${fmtPrice(s.ema9)} / ${fmtPrice(s.ema21)}</div>
+            <div class="k">14-Period ATR</div><div class="v">${fmtPrice(s.atr)}</div>
+            <div class="k">Trend</div><div class="v">${signalTag(s.trend)}</div>
+            <div class="k">Status</div><div class="v">${s.statusText}</div>
+            <div class="k">Checked At</div><div class="v">${s.checkedAt}</div>
+          </div>
+          ${data && data.lastError ? '<div class="error-box">' + data.lastError + '</div>' : ''}
+        `;
+      }
+
+      function renderSignals(signals) {
+        if (!signals || signals.length === 0) {
+          signalsBody.innerHTML = '<div class="empty">No logged signals yet.</div>';
+          return;
+        }
+        const rows = signals.map((sig) => `
+          <tr>
+            <td>${sig.timestamp}</td>
+            <td>${sig.pair}</td>
+            <td>${signalTag(sig.action)}</td>
+            <td>${fmtPrice(sig.entry_price)}</td>
+            <td>${fmtPrice(sig.stop_loss)}</td>
+            <td>${fmtPrice(sig.take_profit)}</td>
+          </tr>
+        `).join('');
+        signalsBody.innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Pair</th>
+                <th>Action</th>
+                <th>Entry</th>
+                <th>Stop Loss</th>
+                <th>Take Profit</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        `;
+      }
+
+      async function loadInitial() {
+        const [healthRes, wrRes, scRes, sigRes] = await Promise.all([
+          fetch('/api/health').then((r) => r.json()),
+          fetch('/api/war-room').then((r) => r.json()),
+          fetch('/api/scalper').then((r) => r.json()),
+          fetch('/api/signals').then((r) => r.json()),
+        ]);
+        healthBadges.textContent =
+          'Pair: ' + healthRes.symbol + ' | Telegram: ' + (healthRes.telegramConfigured ? 'Configured' : 'Not configured (.env)');
+        renderWarRoom(wrRes.result, null);
+        renderScalper(scRes, null);
+        renderSignals(sigRes.signals);
+      }
+
+      btnWarRoom.addEventListener('click', async () => {
+        btnWarRoom.disabled = true;
+        try {
+          const res = await fetch('/api/war-room/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+          const data = await res.json();
+          if (!res.ok) renderWarRoom(null, data.error || 'Request failed');
+          else renderWarRoom(data.result, null);
+        } catch (err) {
+          renderWarRoom(null, String(err));
+        } finally {
+          btnWarRoom.disabled = false;
+        }
+      });
+
+      btnScalperOnce.addEventListener('click', async () => {
+        btnScalperOnce.disabled = true;
+        try {
+          const res = await fetch('/api/scalper/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+          const data = await res.json();
+          if (!res.ok) renderScalper(null, data.error || 'Request failed');
+          else {
+            renderScalper(data, null);
+            const sigRes = await fetch('/api/signals').then((r) => r.json());
+            renderSignals(sigRes.signals);
+          }
+        } catch (err) {
+          renderScalper(null, String(err));
+        } finally {
+          btnScalperOnce.disabled = false;
+        }
+      });
+
+      btnScalperToggle.addEventListener('click', async () => {
+        btnScalperToggle.disabled = true;
+        try {
+          const res = await fetch('/api/scalper/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+          const data = await res.json();
+          renderScalper(data, null);
+        } finally {
+          btnScalperToggle.disabled = false;
+        }
+      });
+
+      btnRefreshSignals.addEventListener('click', async () => {
+        const sigRes = await fetch('/api/signals').then((r) => r.json());
+        renderSignals(sigRes.signals);
+      });
+
+      setInterval(async () => {
+        try {
+          const scRes = await fetch('/api/scalper').then((r) => r.json());
+          if (scRes.watcherActive) {
+            renderScalper(scRes, null);
+            const sigRes = await fetch('/api/signals').then((r) => r.json());
+            renderSignals(sigRes.signals);
+          }
+        } catch {}
+      }, 5000);
+
+      loadInitial();
+    </script>
+  </body>
+</html>
