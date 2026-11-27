@@ -1,4 +1,4 @@
-﻿"""
+"""
 Baseline runner v3: corrected v2 simulator over all 26,284 dev snapshots.
 run_id='ema_v2_corrected', funding_status='excluded'.
 Full audit metadata. Fails closed on any duplicate.
@@ -18,6 +18,7 @@ HOLDOUT_START_UTC = "2025-11-13T00:00:00+00:00"
 FEATURE_SET_VER = "f2"
 RUN_ID = "ema_v2_corrected"
 STRATEGY_CONFIG_VER = "2.0"
+MAX_BARS = 500
 
 
 def sha256_file(path):
@@ -42,48 +43,76 @@ def run_v2_baseline():
     """, (HOLDOUT_START_UTC, FEATURE_SET_VER))
     rows = cursor.fetchall()
     print(f"Loaded {len(rows)} dev snapshots")
-    
+
+    dev_end_seq = rows[-1][3] if rows else 0
+    max_entry_seq = dev_end_seq - MAX_BARS - 2
+
+    # Build f2 sign_stream across dev snapshots only (seq <= dev_end_seq)
+    sign_stream = {}
+    parsed_rows = []
+    for row in rows:
+        sid, symbol, as_of, seq, features_json = row
+        features = json.loads(features_json)
+        parsed_rows.append((sid, symbol, as_of, seq, features))
+        ema_9 = features.get("ema_9")
+        ema_21 = features.get("ema_21")
+        if (
+            ema_9 is not None
+            and ema_21 is not None
+            and ema_9.get("valid")
+            and ema_21.get("valid")
+        ):
+            diff = ema_9["value"] - ema_21["value"]
+            sign = 0 if abs(diff) < 1e-9 else (1 if diff > 0 else -1)
+            sign_stream[seq] = {"sign": sign, "valid": True, "reason": "ok"}
+        else:
+            sign_stream[seq] = {"sign": 0, "valid": False, "reason": "invalid_features"}
+
     ema = EMABaseline(feature_set_ver=FEATURE_SET_VER)
     ema.reset()
-    
+
     cost_model = CostModel(
         version="1.0",
         entry_slip_bps=1.5,
-        exit_slip_bps=4.0,
+        exit_slip_bps=1.5,
+        stop_slip_bps=4.0,
         taker_fee_bps=5.0,
         maker_fee_bps=2.0,
     )
-    
+
     # Frozen exit policy
     exit_policy = {
         "primary": "opposite_ema_cross",
         "stop_loss": "atr_based",
-        "max_bars": 500,
+        "max_bars": MAX_BARS,
         "same_bar_conflict": "stop_first",
         "execution_timing": "next_bar_open_for_cross_intrabar_for_stop",
     }
-    
+
     sim = SimulatorV2(db, journal, "BTCUSDT", cost_model,
                      funding_status="excluded")
-    
+
     trades_written = 0
     entries_fired = 0
+    embargo_skipped = 0
     duplicates = 0
     errors = 0
     open_position = None
-    
+
     t0 = time.time()
-    
-    for i, row in enumerate(rows):
-        sid, symbol, as_of, seq, features_json = row
-        features = json.loads(features_json)
+
+    for i, (sid, symbol, as_of, seq, features) in enumerate(parsed_rows):
         decision = ema.evaluate(features)
-        
+
         if decision["action"] != "ENTER":
             continue
-        
+
+        if seq > max_entry_seq:
+            embargo_skipped += 1
+            continue
+
         entries_fired += 1
-        
+
         # Close previous position if one is open (reversal)
         if open_position is not None:
             try:
@@ -113,9 +142,11 @@ def run_v2_baseline():
                 entry_decision_time_utc=as_of,
                 atr_value=atr,
                 stop_atr_mult=decision.get("stop_atr_mult", 1.5),
+                sign_stream=sign_stream,
                 quantity=1.0,
                 contract_multiplier=1.0,
                 exit_policy=exit_policy,
+                max_seq=dev_end_seq,
             )
             if result is not None:
                 trades_written += 1
@@ -150,7 +181,7 @@ def run_v2_baseline():
     trade_rows = cursor.fetchall()
     
     n = len(trade_rows)
-    wins = sum(1 for t in trade_rows if t[3] > 0)  # net_r > 0
+    wins = sum(1 for t in trade_rows if t[4] > 0)  # net_r > 0 (index 4)
     losses = n - wins
     sum_gross_r = sum(t[3] for t in trade_rows)
     sum_net_r = sum(t[4] for t in trade_rows)
@@ -174,12 +205,17 @@ def run_v2_baseline():
         "cost_model_json": json.dumps({
             "entry_slip_bps": cost_model.entry_slip_bps,
             "exit_slip_bps": cost_model.exit_slip_bps,
+            "stop_slip_bps": cost_model.stop_slip_bps,
             "taker_fee_bps": cost_model.taker_fee_bps,
+            "maker_fee_bps": cost_model.maker_fee_bps,
         }, sort_keys=True),
         "funding_status": "excluded",
         "symbol": "BTCUSDT",
         "data_start_utc": rows[0][2] if rows else None,
         "data_end_utc": rows[-1][2] if rows else None,
+        "dev_end_seq": dev_end_seq,
+        "max_entry_seq": max_entry_seq,
+        "embargo_skipped": embargo_skipped,
         "holdout_sealed_utc": HOLDOUT_START_UTC,
         "feature_set_ver": FEATURE_SET_VER,
         "snapshots_evaluated": len(rows),

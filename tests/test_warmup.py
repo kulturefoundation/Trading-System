@@ -1,4 +1,4 @@
-﻿import unittest
+import unittest
 import os
 import time
 from engine.database import TradingDatabase
@@ -39,7 +39,7 @@ class TestEMAWarmup(unittest.TestCase):
     
     def test_warmup_length_is_63(self):
         b = EMABaseline()
-        self.assertEqual(b.warm_up_bars, 63)
+        self.assertEqual(b._signal.warm_up_bars, 63)
 
 if __name__ == '__main__':
     unittest.main()

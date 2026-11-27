@@ -1,4 +1,6 @@
-﻿import unittest
+import sys
+import types
+import unittest
 import os
 import sqlite3
 import time
@@ -6,6 +8,22 @@ import tempfile
 import shutil
 from unittest.mock import patch, MagicMock
 from datetime import datetime, timezone
+
+try:
+    import requests  # noqa: F401
+except ImportError:
+    mock_requests = types.ModuleType("requests")
+    mock_exceptions = types.ModuleType("requests.exceptions")
+
+    class _RequestException(Exception):
+        pass
+
+    mock_exceptions.RequestException = _RequestException
+    mock_requests.exceptions = mock_exceptions
+    mock_requests.get = MagicMock()
+    sys.modules["requests"] = mock_requests
+    sys.modules["requests.exceptions"] = mock_exceptions
+
 from engine.database import TradingDatabase
 from engine.backfill import backfill_funding
 

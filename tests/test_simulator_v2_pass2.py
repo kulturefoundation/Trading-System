@@ -1,4 +1,4 @@
-﻿"""
+"""
 Pass 2 tests: three-way reconciliation, duplicate persistence, reproducibility metadata.
 Ensures clean state per test, correct relative signal_seq, trade-count assertions.
 """
@@ -23,6 +23,7 @@ class TestSimulatorV2Pass2(unittest.TestCase):
         self.db = TradingDatabase(self.TEST_VAULT)
         self.cm = CostModel(version="p2", entry_slip_bps=1.5, exit_slip_bps=4.0,
                             taker_fee_bps=5.0)
+        self._sign_stream = {}
         # Ensure table exists
         SimulatorV2(self.db, self.journal, "BTCUSDT", self.cm)
     
@@ -45,6 +46,10 @@ class TestSimulatorV2Pass2(unittest.TestCase):
             {"open": o, "high": h, "low": l, "close": c,
              "ema_9": e9, "ema_21": e21, "volume": 100, "provenance": "backfill"}
         )
+        seq = self.journal.conn.execute("SELECT MAX(seq) FROM event_journal").fetchone()[0]
+        diff = e9 - e21
+        sign = 0 if abs(diff) < 1e-9 else (1 if diff > 0 else -1)
+        self._sign_stream[seq] = {"sign": sign, "valid": True, "reason": "ok"}
     
     def _warmup(self, n, e9, e21):
         for i in range(n):
@@ -67,6 +72,7 @@ class TestSimulatorV2Pass2(unittest.TestCase):
             entry_signal_seq=71,  # relative seq, not offset
             entry_decision_time_utc="2024-01-03T22:00:00+00:00",
             atr_value=2.0, stop_atr_mult=10.0,
+            sign_stream=self._sign_stream,
         )
     
     def test_reconcile_single_trade(self):

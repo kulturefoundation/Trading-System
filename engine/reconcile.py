@@ -1,4 +1,4 @@
-﻿"""
+"""
 Three-ledger reconciliation.
 Ledger A: persisted trade rows (source of truth for what simulator recorded).
 Ledger B: independent bar-level reconstruction from journal prices.
@@ -104,7 +104,8 @@ def ledger_b(trade, journal):
     #   with closes, then close out at exit_fill.
     # - stop exit: exit_utc is the STOP BAR (fill at stop price intrabar).
     #   Walk through all bars BEFORE the stop bar with closes, then close at exit_fill.
-    # - max_bars: exit_utc is the max_bars bar (exit at its close). Same as cross but using close.
+    # - max_bars: exit_utc is the timeout bar (Convention B: exit at its OPEN).
+    #   Walk through all bars BEFORE the timeout bar with closes, then close at exit_fill.
     
     if exit_reason == "stop" or exit_reason == "stop_ambiguous":
         # Stop bar is the LAST bar. Intermediate bars are bars[:-1].
@@ -140,13 +141,11 @@ def ledger_b(trade, journal):
         price_path_deltas += (exit_fill - prev_price)
     
     elif exit_reason == "max_bars":
-        # Exit at last bar's close
-        for bar in bars:
+        # Convention B timeout: exit at timeout bar's OPEN (bars[-1]).
+        for bar in bars[:-1]:
             bar_close = Decimal(str(bar["payload"]["close"]))
             price_path_deltas += (bar_close - prev_price)
             prev_price = bar_close
-        # exit_fill should equal last bar close (with slippage); the delta to exit_fill
-        # already captures the difference
         price_path_deltas += (exit_fill - prev_price)
     
     else:

@@ -1,4 +1,4 @@
-﻿import unittest
+import unittest
 import os
 import json
 import time
@@ -20,7 +20,8 @@ class TestSimulatorV2Pass1(unittest.TestCase):
         self.journal = EventJournal(self.TEST_JOURNAL)
         self.db = TradingDatabase(self.TEST_VAULT)
         self.cm = CostModel(version="p1", entry_slip_bps=0, exit_slip_bps=0,
-                            taker_fee_bps=0)
+                            stop_slip_bps=0, taker_fee_bps=0)
+        self._sign_stream = {}
     
     def tearDown(self):
         try: self.journal.close()
@@ -42,6 +43,10 @@ class TestSimulatorV2Pass1(unittest.TestCase):
             {"open": o, "high": h, "low": l, "close": c,
              "ema_9": e9, "ema_21": e21, "volume": 100, "provenance": "backfill"}
         )
+        seq = self.journal.conn.execute("SELECT MAX(seq) FROM event_journal").fetchone()[0]
+        diff = e9 - e21
+        sign = 0 if abs(diff) < 1e-9 else (1 if diff > 0 else -1)
+        self._sign_stream[seq] = {"sign": sign, "valid": True, "reason": "ok"}
         return ts.isoformat()
     
     def _warmup(self, start_offset=0, n=70, e9=99, e21=101):
@@ -69,6 +74,7 @@ class TestSimulatorV2Pass1(unittest.TestCase):
             entry_signal_seq=71,
             entry_decision_time_utc="2024-01-03T22:00:00+00:00",
             atr_value=2.0, stop_atr_mult=10.0,
+            sign_stream=self._sign_stream,
         )
         self.assertIsNotNone(result)
         self.assertEqual(result["exit_reason"], "opposite_cross")
@@ -89,6 +95,7 @@ class TestSimulatorV2Pass1(unittest.TestCase):
             entry_signal_seq=71,
             entry_decision_time_utc="2024-01-03T22:00:00+00:00",
             atr_value=2.0, stop_atr_mult=2.5,
+            sign_stream=self._sign_stream,
         )
         self.assertIsNotNone(result)
         self.assertEqual(result["exit_reason"], "stop")
@@ -109,6 +116,7 @@ class TestSimulatorV2Pass1(unittest.TestCase):
             entry_signal_seq=71,
             entry_decision_time_utc="2024-01-03T22:00:00+00:00",
             atr_value=2.0, stop_atr_mult=2.5,
+            sign_stream=self._sign_stream,
         )
         self.assertIsNotNone(result)
         self.assertEqual(result["exit_reason"], "stop_ambiguous")
@@ -129,6 +137,7 @@ class TestSimulatorV2Pass1(unittest.TestCase):
             entry_signal_seq=71,
             entry_decision_time_utc="2024-01-03T22:00:00+00:00",
             atr_value=2.0, stop_atr_mult=10.0,
+            sign_stream=self._sign_stream,
             exit_policy={"primary": "opposite_ema_cross", "stop_loss": "atr_based",
                          "max_bars": 3, "same_bar_conflict": "stop_first",
                          "execution_timing": "next_bar_open_for_cross_intrabar_for_stop"}
@@ -154,6 +163,7 @@ class TestSimulatorV2Pass1(unittest.TestCase):
             entry_signal_seq=71,
             entry_decision_time_utc="2024-01-03T22:00:00+00:00",
             atr_value=2.0, stop_atr_mult=10.0,
+            sign_stream=self._sign_stream,
         )
         self.assertAlmostEqual(result["entry_fill"], 100.1, places=2)
         self.assertAlmostEqual(result["exit_fill"], 99.9, places=2)
@@ -176,6 +186,7 @@ class TestSimulatorV2Pass1(unittest.TestCase):
             entry_signal_seq=71,
             entry_decision_time_utc="2024-01-03T22:00:00+00:00",
             atr_value=2.0, stop_atr_mult=10.0,
+            sign_stream=self._sign_stream,
         )
         self.assertAlmostEqual(result["entry_fill"], 100, places=4)
         self.assertAlmostEqual(result["exit_fill"], 100, places=4)
@@ -197,6 +208,7 @@ class TestSimulatorV2Pass1(unittest.TestCase):
             entry_signal_seq=71,
             entry_decision_time_utc="2024-01-03T22:00:00+00:00",
             atr_value=2.0, stop_atr_mult=10.0,
+            sign_stream=self._sign_stream,
         )
         self.assertIsNotNone(long_result)
         self.assertEqual(long_result["exit_reason"], "opposite_cross")
@@ -217,6 +229,7 @@ class TestSimulatorV2Pass1(unittest.TestCase):
             entry_signal_seq=71,
             entry_decision_time_utc="2024-01-03T22:00:00+00:00",
             atr_value=2.0, stop_atr_mult=10.0,
+            sign_stream=self._sign_stream,
         )
         self.assertIsNotNone(result)
         self.assertEqual(result["exit_reason"], "opposite_cross")
@@ -229,6 +242,50 @@ class TestSimulatorV2Pass1(unittest.TestCase):
         # entry_decision = 2024-01-03T22:00 (cross bar)
         # exit_decision  = 2024-01-04T01:00 (cross bar)
         self.assertLess(entry_dt, exit_dt)
+
+    def test_entry_bar_stop_not_ambiguous(self):
+        nxt = self._warmup(0, 70)
+        self._write_bar(nxt, 100, 101, 99, 100, 102, 101)
+        # Entry bar hits stop AND has bearish EMA sign; bars_held=1 must emit "stop", not "stop_ambiguous"
+        self._write_bar(nxt + 1, 100, 101, 90, 91, 98, 102)
+        self._write_bar(nxt + 2, 91, 92, 90, 91, 97, 102)
+
+        sim = self._sim()
+        result = sim.simulate(
+            run_id="t_eb_stop", snapshot_id=9, strategy_id="ema",
+            strategy_config_ver="2.0", direction="LONG",
+            entry_signal_time_utc="2024-01-03T22:00:00+00:00",
+            entry_signal_seq=71,
+            entry_decision_time_utc="2024-01-03T22:00:00+00:00",
+            atr_value=2.0, stop_atr_mult=2.5,
+            sign_stream=self._sign_stream,
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(result["exit_reason"], "stop")
+        self.assertEqual(result["bars_held"], 1)
+        self.assertFalse(result["ambiguous"])
+
+    def test_max_seq_embargo_enforced(self):
+        nxt = self._warmup(0, 70)
+        self._write_bar(nxt, 100, 101, 99, 100, 102, 101)      # seq 71
+        self._write_bar(nxt + 1, 100, 105, 100, 104, 102, 101)  # seq 72 (entry)
+        self._write_bar(nxt + 2, 104, 105, 100, 101, 98, 102)   # seq 73 (cross)
+        self._write_bar(nxt + 3, 100, 102, 99, 101, 97, 102)    # seq 74 (sealed)
+
+        sim = self._sim()
+        result = sim.simulate(
+            run_id="t_embargo", snapshot_id=10, strategy_id="ema",
+            strategy_config_ver="2.0", direction="LONG",
+            entry_signal_time_utc="2024-01-03T22:00:00+00:00",
+            entry_signal_seq=71,
+            entry_decision_time_utc="2024-01-03T22:00:00+00:00",
+            atr_value=2.0, stop_atr_mult=10.0,
+            sign_stream=self._sign_stream,
+            max_seq=73,
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(result["exit_reason"], "opposite_cross_last_bar")
+        self.assertEqual(result["exit_fill"], 101)
 
 
 if __name__ == "__main__":

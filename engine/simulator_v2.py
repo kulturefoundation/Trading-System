@@ -1,4 +1,4 @@
-﻿import json
+import json
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -84,20 +84,29 @@ class SimulatorV2:
         return float(Decimal(str(price)) * mult)
 
     def _find_exit(self, entry_signal_seq, direction, entry_fill_price,
-                   stop_price, entry_decision_time_utc, exit_policy, sign_stream):
+                   stop_price, entry_decision_time_utc, exit_policy, sign_stream,
+                   max_seq=None):
         """
-        Walk forward from entry_signal_seq.
+        Walk forward from entry_signal_seq (bounded by seq <= max_seq when set).
         Sign detection uses sign_stream dict {seq: {"sign": int, "valid": bool, "reason": str}}
         built from decision_snapshots.features_json (f2).
         Never reads EMA from journal payloads.
         """
         cursor = self.journal.conn.cursor()
-        cursor.execute("""
-            SELECT seq, event_time_utc, payload_json, received_utc
-            FROM event_journal
-            WHERE symbol=? AND event_type='BAR_CLOSE' AND seq > ?
-            ORDER BY seq ASC LIMIT ?
-        """, (self.symbol, entry_signal_seq, exit_policy["max_bars"] + 2))
+        if max_seq is not None:
+            cursor.execute("""
+                SELECT seq, event_time_utc, payload_json, received_utc
+                FROM event_journal
+                WHERE symbol=? AND event_type='BAR_CLOSE' AND seq > ? AND seq <= ?
+                ORDER BY seq ASC LIMIT ?
+            """, (self.symbol, entry_signal_seq, max_seq, exit_policy["max_bars"] + 2))
+        else:
+            cursor.execute("""
+                SELECT seq, event_time_utc, payload_json, received_utc
+                FROM event_journal
+                WHERE symbol=? AND event_type='BAR_CLOSE' AND seq > ?
+                ORDER BY seq ASC LIMIT ?
+            """, (self.symbol, entry_signal_seq, exit_policy["max_bars"] + 2))
         future_bars = [{
             "seq": r[0], "event_time_utc": r[1],
             "payload": json.loads(r[2]), "received_utc": r[3]
@@ -144,15 +153,14 @@ class SimulatorV2:
             }
 
         # === SEED SIGN FROM SIGN_STREAM ===
-        # prev_sign = sign at the entry bar's seq (future_bars[0]).
-        # If entry bar's seq not in sign_stream, cannot seed → return None (invalid).
+        # Prefer entry_signal_seq (the signal bar) so a 1-bar whipsaw on entry_bar
+        # does not mask the initial cross sign; fall back to entry_bar_seq if missing.
         entry_bar_seq = entry_bar["seq"]
         prev_sign = None
-        if entry_bar_seq in sign_stream and sign_stream[entry_bar_seq]["valid"]:
-            prev_sign = sign_stream[entry_bar_seq]["sign"]
-        # Also check the signal bar itself (in case entry bar seq missing)
-        if prev_sign is None and entry_signal_seq in sign_stream and sign_stream[entry_signal_seq]["valid"]:
+        if entry_signal_seq in sign_stream and sign_stream[entry_signal_seq]["valid"]:
             prev_sign = sign_stream[entry_signal_seq]["sign"]
+        if prev_sign is None and entry_bar_seq in sign_stream and sign_stream[entry_bar_seq]["valid"]:
+            prev_sign = sign_stream[entry_bar_seq]["sign"]
 
         if prev_sign is None:
             # Cannot determine starting sign → cannot detect cross → inconclusive
@@ -257,7 +265,7 @@ class SimulatorV2:
                  direction, entry_signal_time_utc, entry_signal_seq,
                  entry_decision_time_utc, atr_value, stop_atr_mult,
                  sign_stream, quantity=1.0, contract_multiplier=1.0,
-                 exit_policy=None):
+                 exit_policy=None, max_seq=None):
         if contract_multiplier != 1.0:
             raise ValueError(f"Unsupported contract_multiplier={contract_multiplier}")
 
@@ -278,6 +286,9 @@ class SimulatorV2:
             raise DuplicateTradeError(
                 f"Trade already exists: run_id={run_id}, snapshot={snapshot_id}"
             )
+
+        if max_seq is not None and entry_signal_seq >= max_seq:
+            return None
 
         cursor = self.journal.conn.cursor()
         cursor.execute("""
@@ -306,7 +317,7 @@ class SimulatorV2:
 
         exit_info = self._find_exit(entry_signal_seq, direction, entry_fill,
                                      stop_price, entry_decision_time_utc, policy,
-                                     sign_stream)
+                                     sign_stream, max_seq=max_seq)
         if not exit_info:
             return None
 

@@ -1,4 +1,4 @@
-﻿import unittest
+import unittest
 import os
 import json
 import time
@@ -68,11 +68,11 @@ class TestEMABaseline(unittest.TestCase):
         # Now feed a cross up to bullish (should ENTER)
         decision = b.evaluate(self._make_features(74200, 74100))
         self.assertEqual(decision["action"], "ENTER")
-        self.assertEqual(b._prev_sign, 1)
+        self.assertEqual(b._signal._prev_sign, 1)
         # Now feed a tie - should HOLD (no signal), stay bullish
         decision = b.evaluate(self._make_features(74100, 74100))
         self.assertEqual(decision["action"], "HOLD")
-        self.assertEqual(b._prev_sign, 1)
+        self.assertEqual(b._signal._prev_sign, 1)
     
     # Test 4: Forming bar immunity - invalid features produce WAIT post-warmup
     def test_forming_bar_immunity(self):
